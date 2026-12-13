@@ -1,0 +1,21 @@
+#!/bin/sh
+
+# Ensure Argon is the default LuCI theme
+uci -q batch <<-EOF
+	set luci.themes.Argon='/luci-static/argon'
+	set luci.main.mediaurlbase='/luci-static/argon'
+	commit luci
+EOF
+
+# Disable unavailable upstream opkg feeds (custom Kernel 5.4 MTK closed-source build)
+if [ -f /etc/opkg/distfeeds.conf ]; then
+	{
+		echo "# Disabled by KJ30-N custom firmware: official 24.10 feeds and custom feed URLs"
+		echo "# are incompatible/unavailable for this Kernel 5.4 MTK closed-source build."
+		echo "# Do NOT mix official kmods; rebuild firmware via Actions-OpenWrt to change packages."
+		sed 's/^[[:space:]]*src\/gz/# src\/gz/' /etc/opkg/distfeeds.conf
+	} > /etc/opkg/distfeeds.conf.tmp && mv /etc/opkg/distfeeds.conf.tmp /etc/opkg/distfeeds.conf
+	rm -f /etc/opkg/distfeeds.conf.bak
+fi
+
+exit 0
