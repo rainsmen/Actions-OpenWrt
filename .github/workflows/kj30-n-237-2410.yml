@@ -190,7 +190,7 @@ jobs:
         {
           echo "- 使用源码：${{ env.REPO_URL }}"
           echo "- 使用分支：${{ env.REPO_BRANCH }} (\`${SRC_COMMIT}\`)"
-          echo "- 默认配置：LAN IP \`192.168.30.1\` / 主机名 \`KJ30-N\` / 默认主题 \`Argon\` / Factory 回写已修复 / 失效 opkg 源已禁用"
+          echo "- 默认配置：LAN IP \`192.168.30.1\` / 主机名 \`KJ30-N\` / 默认主题 \`Argon\` / Factory 回写已修复 / 纯用户态 opkg 源已启用（kmod 源已隔离）/ turboacc 递归重启已修复"
           echo ""
           echo "### 核心软件包版本"
           MANIFEST="$(ls "${{ env.FIRMWARE }}"/*.manifest 2>/dev/null | head -n 1)"

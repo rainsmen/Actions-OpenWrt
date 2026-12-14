@@ -7,15 +7,32 @@ uci -q batch <<-EOF
 	commit luci
 EOF
 
-# Disable unavailable upstream opkg feeds (custom Kernel 5.4 MTK closed-source build)
-if [ -f /etc/opkg/distfeeds.conf ]; then
-	{
-		echo "# Disabled by KJ30-N custom firmware: official 24.10 feeds and custom feed URLs"
-		echo "# are incompatible/unavailable for this Kernel 5.4 MTK closed-source build."
-		echo "# Do NOT mix official kmods; rebuild firmware via Actions-OpenWrt to change packages."
-		sed 's/^[[:space:]]*src\/gz/# src\/gz/' /etc/opkg/distfeeds.conf
-	} > /etc/opkg/distfeeds.conf.tmp && mv /etc/opkg/distfeeds.conf.tmp /etc/opkg/distfeeds.conf
+# Configure verified signed userspace opkg feeds (ImmortalWrt 24.10-SNAPSHOT aarch64_cortex-a53)
+# while isolating kernel/kmod feeds to avoid ABI mismatch with custom MTK closed-source kernel.
+if [ -d /etc/opkg ]; then
+	cat <<-'EOF' > /etc/opkg/distfeeds.conf
+		# KJ30-N custom firmware: pure userspace feeds enabled (signed by key 3fd9011f340b50dd).
+		# Kernel/kmod core feed is intentionally disabled to prevent mixing incompatible official kmods.
+		# src/gz immortalwrt_core https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/targets/mediatek/filogic/packages
+		src/gz immortalwrt_base https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/base
+		src/gz immortalwrt_luci https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/luci
+		src/gz immortalwrt_packages https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/packages
+		src/gz immortalwrt_routing https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/routing
+		src/gz immortalwrt_telephony https://mirrors.vsean.net/openwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/telephony
+
+		# Fallback mirrors (uncomment and swap if primary mirror is unreachable):
+		# https://mirrors.pku.edu.cn/immortalwrt/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/<feed>
+		# https://downloads.immortalwrt.org/releases/24.10-SNAPSHOT/packages/aarch64_cortex-a53/<feed>
+	EOF
 	rm -f /etc/opkg/distfeeds.conf.bak
+
+	if [ ! -f /etc/opkg/customfeeds.conf ] || ! grep -q "openwrt-passwall-build" /etc/opkg/customfeeds.conf; then
+		cat <<-'EOF' >> /etc/opkg/customfeeds.conf
+			# Optional official PassWall opkg feeds (uncomment if needed; requires proxy/SourceForge access):
+			# src/gz passwall_packages https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10/aarch64_cortex-a53/passwall_packages
+			# src/gz passwall_luci https://master.dl.sourceforge.net/project/openwrt-passwall-build/releases/packages-24.10/aarch64_cortex-a53/passwall_luci
+		EOF
+	fi
 fi
 
 exit 0

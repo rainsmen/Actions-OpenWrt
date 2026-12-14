@@ -1,17 +1,11 @@
-
 #
 # https://github.com/P3TERX/Actions-OpenWrt
 #
-# File: .github/workflows/openwrt-bulder.yml
-# Description: Build OpenWrt using GitHub Actions
-#
-# Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
-#
-# This is free software, licensed under the MIT License.
-# See /LICENSE for more information.
+# File: .github/workflows/kj30-n-237-2410-6.6.yml
+# Description: Build KJ30-N OpenWrt 24.10 (Kernel 6.6 + Full eBPF) Firmware using GitHub Actions
 #
 
-name: OpenWrt Builder
+name: Build KJ30-N 24.10 (Kernel 6.6) Firmware
 
 on:
   repository_dispatch:
@@ -28,24 +22,42 @@ env:
   UPLOAD_FIRMWARE: true
   UPLOAD_RELEASE: true
   TZ: Asia/Shanghai
-  GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
 
 jobs:
   build:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
 
     steps:
     - name: Checkout
-      uses: actions/checkout@main
+      uses: actions/checkout@v4
+
+    - name: Free Disk Space (Ubuntu)
+      uses: jlumbroso/free-disk-space@v2.0.0
+      with:
+        tool-cache: false
+        android: true
+        dotnet: true
+        haskell: true
+        large-packages: true
+        docker-images: true
+        swap-storage: false
+
+    - name: Setup Swap Space
+      uses: pierotofy/set-swap-space@v1.0
+      with:
+        swap-size-gb: 8
 
     - name: Initialization environment
       env:
         DEBIAN_FRONTEND: noninteractive
       run: |
+        free -h
         sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
         sudo docker image prune --all --force
         sudo -E apt-get -qq update
-        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+        sudo -E apt-get -qq install ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
         sudo -E apt-get -qq autoremove --purge
         sudo -E apt-get -qq clean
         sudo timedatectl set-timezone "$TZ"
@@ -61,30 +73,88 @@ jobs:
 
     - name: Load custom feeds
       run: |
-        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF openwrt/feeds.conf.default
-        chmod +x $DIY_P1_SH
+        [ -e "$FEEDS_CONF" ] && cp "$FEEDS_CONF" openwrt/feeds.conf.default
+        chmod +x "$DIY_P1_SH"
         cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P1_SH
+        "$GITHUB_WORKSPACE/$DIY_P1_SH"
 
     - name: Update feeds
       run: cd openwrt && ./scripts/feeds update -a
 
+    - name: Run DIY part 2
+      run: |
+        chmod +x "$DIY_P2_SH"
+        cd openwrt
+        "$GITHUB_WORKSPACE/$DIY_P2_SH"
+
     - name: Install feeds
-      run: cd openwrt && ./scripts/feeds install -a
+      run: cd openwrt && ./scripts/feeds update -i && ./scripts/feeds install -a
 
     - name: Load custom configuration
       run: |
-        [ -e files ] && mv files openwrt/files
-        [ -e $CONFIG_FILE ] && mv $CONFIG_FILE openwrt/.config
-        chmod +x $DIY_P2_SH
-        cd openwrt
-        $GITHUB_WORKSPACE/$DIY_P2_SH
+        if [ -d files ]; then
+          cp -a files openwrt/files
+          chmod +x openwrt/files/etc/uci-defaults/* 2>/dev/null || true
+        fi
+        [ -e "$CONFIG_FILE" ] && cp "$CONFIG_FILE" openwrt/.config
 
     - name: Download package
       id: package
       run: |
         cd openwrt
         make defconfig
+
+        echo "=== Verifying .config safety assertions ==="
+        for forbidden in \
+          '^CONFIG_PACKAGE_shadowsocks-rust' \
+          '^CONFIG_PACKAGE_ruby=y$' \
+          '^CONFIG_RUBY_ENABLE_YJIT=y$' \
+          '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' \
+          '^CONFIG_BPF_TOOLCHAIN_BUILD_LLVM=y$' \
+          '^CONFIG_KERNEL_DEBUG_INFO_REDUCED=y$' \
+          '^CONFIG_PACKAGE_miniupnpd-iptables=y$'; do
+          if grep -Eq "$forbidden" .config; then
+            echo "ERROR: Forbidden option matched '$forbidden' in .config!"
+            grep -E "$forbidden" .config
+            exit 1
+          fi
+        done
+
+        for required in \
+          '^CONFIG_TARGET_mediatek_filogic_DEVICE_kj_kj30-n=y$' \
+          '^CONFIG_LINUX_6_6=y$' \
+          '^CONFIG_KERNEL_DEBUG_INFO_BTF=y$' \
+          '^CONFIG_KERNEL_CGROUP_BPF=y$' \
+          '^CONFIG_KERNEL_BPF_EVENTS=y$' \
+          '^CONFIG_KERNEL_BPF_STREAM_PARSER=y$' \
+          '^CONFIG_KERNEL_XDP_SOCKETS=y$' \
+          '^CONFIG_KERNEL_NETKIT=y$' \
+          '^CONFIG_PACKAGE_kmod-sched-bpf=y$' \
+          '^CONFIG_PACKAGE_tc-bpf=y$' \
+          '^CONFIG_PACKAGE_bpftool-full=y$' \
+          '^CONFIG_PACKAGE_libbpf=y$' \
+          '^CONFIG_PACKAGE_luci-app-passwall=y$' \
+          '^CONFIG_PACKAGE_sing-box=y$' \
+          '^CONFIG_SING_BOX_BUILD_UTLS=y$' \
+          '^CONFIG_SING_BOX_BUILD_QUIC=y$' \
+          '^CONFIG_PACKAGE_naiveproxy=y$' \
+          '^CONFIG_PACKAGE_luci-app-tailscale=y$' \
+          '^CONFIG_PACKAGE_tailscale=y$' \
+          '^CONFIG_PACKAGE_luci-app-turboacc-mtk=y$' \
+          '^CONFIG_PACKAGE_luci-app-upnp=y$' \
+          '^CONFIG_PACKAGE_miniupnpd-nftables=y$' \
+          '^CONFIG_PACKAGE_luci-theme-argon=y$' \
+          '^CONFIG_PACKAGE_luci-app-ttyd=y$' \
+          '^CONFIG_PACKAGE_openwrt-keyring=y$'; do
+          if ! grep -Eq "$required" .config; then
+            echo "ERROR: Required option missing '$required' in .config!"
+            exit 1
+          fi
+        done
+
+        echo "=== Selected eBPF, sing-box & PassWall options ==="
+        grep -E '^(CONFIG_LINUX_6_6|CONFIG_KERNEL_DEBUG_INFO|CONFIG_KERNEL_.*BPF|CONFIG_KERNEL_KPROBES|CONFIG_KERNEL_FTRACE|CONFIG_KERNEL_PERF_EVENTS|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_KERNEL_NETKIT|CONFIG_PACKAGE_bpftool|CONFIG_PACKAGE_tc-|CONFIG_PACKAGE_kmod-sched-bpf|CONFIG_PACKAGE_libbpf|CONFIG_PACKAGE_sing-box|CONFIG_SING_BOX_|CONFIG_PACKAGE_luci-app-passwall|CONFIG_PACKAGE_naiveproxy|CONFIG_PACKAGE_geoview|CONFIG_PACKAGE_chinadns-ng|CONFIG_BPF_TOOLCHAIN|CONFIG_PACKAGE_golang)' .config || true
+
         make download -j8
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
@@ -105,15 +175,15 @@ jobs:
       run: df -hT
 
     - name: Upload bin directory
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v4
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
       with:
-        name: OpenWrt_bin${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: OpenWrt_bin${{ env.DEVICE_NAME }}_k6.6${{ env.FILE_DATE }}
         path: openwrt/bin
 
     - name: Organize files
       id: organize
-      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_FIRMWARE == 'true' && !cancelled()
       run: |
         cd openwrt/bin/targets/*/*
         rm -rf packages
@@ -121,25 +191,41 @@ jobs:
         echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload firmware directory
-      uses: actions/upload-artifact@main
+      uses: actions/upload-artifact@v4
       if: steps.organize.outputs.status == 'success' && !cancelled()
       with:
-        name: OpenWrt_firmware${{ env.DEVICE_NAME }}${{ env.FILE_DATE }}
+        name: OpenWrt_firmware${{ env.DEVICE_NAME }}_k6.6${{ env.FILE_DATE }}
         path: ${{ env.FIRMWARE }}
 
     - name: 生成固件Release标签
       id: tag
-      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      if: steps.organize.outputs.status == 'success' && env.UPLOAD_RELEASE == 'true' && !cancelled()
       run: |
-       echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
-       echo "- 使用源码：${{ env.REPO_URL }}" >> release.txt
-       echo "- 使用分支：${{ env.REPO_BRANCH }}" >> release.txt
-        touch release.txt
-       [ ${UPLOAD_GOFILE} = true && ${{ steps.gofile.outputs.url }} ] && echo "🔗 [GoFile](${{ steps.gofile.outputs.url }})" >> release.txt
-       echo "status=success" >> $GITHUB_OUTPUT
+        echo "release_tag=$(date +"%Y.%m.%d-%H%M")-k6.6" >> $GITHUB_OUTPUT
+        SRC_COMMIT="$(git -C openwrt rev-parse --short HEAD 2>/dev/null || echo unknown)"
+        {
+          echo "- 使用源码：${{ env.REPO_URL }}"
+          echo "- 使用分支：${{ env.REPO_BRANCH }} (\`${SRC_COMMIT}\`)"
+          echo "- 内核路线：Linux 6.6 + MTK 闭源驱动 (\`mediatek/filogic\`)"
+          echo "- 默认配置：LAN IP \`192.168.30.1\` / 主机名 \`KJ30-N\` / 默认主题 \`Argon\` / 完整 eBPF+BTF / \`turboacc\` 与 RX \`sent_ppd\` 修复 / 纯用户态签名 opkg 源已启用（kmod 源已隔离）"
+          echo ""
+          echo "### 核心软件包版本"
+          MANIFEST="$(ls "${{ env.FIRMWARE }}"/*.manifest 2>/dev/null | head -n 1)"
+          if [ -n "$MANIFEST" ] && [ -f "$MANIFEST" ]; then
+            echo '```text'
+            grep -E '^(kernel|kmod-mt_wifi|kmod-sched-bpf|bpftool-full|tc-bpf|luci-app-passwall|sing-box|naiveproxy|tailscale|chinadns-ng|geoview|luci-theme-argon|luci-app-turboacc-mtk|luci-app-upnp|miniupnpd-nftables) - ' "$MANIFEST" || true
+            echo '```'
+          fi
+          echo ""
+          echo "### 固件产物列表"
+          echo '```text'
+          ls -lh "${{ env.FIRMWARE }}"
+          echo '```'
+        } > release.txt
+        echo "status=success" >> $GITHUB_OUTPUT
 
     - name: Upload firmware to release
-      uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631
+      uses: softprops/action-gh-release@v3.0.6
       if: steps.tag.outputs.status == 'success' && !cancelled()
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
